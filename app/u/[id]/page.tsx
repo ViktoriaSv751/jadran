@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { supabaseServer, SITE_URL } from "@/lib/supabase-server";
 import JsonLd from "@/components/JsonLd";
 import PublicProfile from "@/components/profile/PublicProfile";
@@ -45,6 +46,8 @@ export async function generateMetadata({
 
 export default async function PublicProfilePage({ params }: { params: { id: string } }) {
   const p = await getProfile(params.id);
+  // Nem létező profil → valódi 404 (nem soft 404). Csak élő adatbázisnál.
+  if (supabaseServer && !p) notFound();
   const reviews = p ? await getReviews(params.id) : [];
 
   let schema: object | null = null;

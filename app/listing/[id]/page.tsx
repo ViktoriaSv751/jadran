@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { supabaseServer, SITE_URL } from "@/lib/supabase-server";
 import { rowToListing } from "@/lib/mappers";
 import { COUNTRY_SEO, breadcrumbJsonLd, ORG_ID } from "@/lib/seo";
@@ -95,6 +96,10 @@ function listingJsonLd(l: Listing) {
 
 export default async function ListingPage({ params }: { params: { id: string } }) {
   const l = await getListing(params.id);
+  // Nem létező hirdetés → valódi 404 státusz (nem „soft 404": 200-as oldal
+  // „nincs ilyen" szöveggel). Csak ha az adatbázis elérhető; e nélkül (helyi
+  // demó, env nélkül) a kliens a seed-adatból dolgozik.
+  if (supabaseServer && !l) notFound();
 
   return (
     <>
@@ -110,7 +115,7 @@ export default async function ListingPage({ params }: { params: { id: string } }
           ]}
         />
       )}
-      <ListingPageClient id={params.id} />
+      <ListingPageClient id={params.id} initial={l} />
     </>
   );
 }

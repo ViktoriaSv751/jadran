@@ -3,13 +3,21 @@ import { supabaseServer, SITE_URL } from "@/lib/supabase-server";
 import { COUNTRY_CODES, COUNTRY_BY_CODE, citySlug, isCountryCode } from "@/lib/geo";
 import { ARTICLES } from "@/lib/articles";
 import { getPublishedPosts } from "@/lib/blog";
+import { BLOG_POSTS } from "@/lib/blog/posts";
 import { TYPE_FACETS, typeFacetSlug, INTENT_SLUG } from "@/lib/facets";
+
+// Óránként újragenerálódik (ISR). Korábban a build pillanatában egyszer
+// rögzült, így az új hirdetések a következő deployig kimaradtak belőle.
+export const revalidate = 3600;
 
 /** Dinamikus sitemap: statikus oldalak + ország-landingek + minden aktív hirdetés. */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Csak PUBLIKUS oldalak (a /favorites felhasználó-specifikus és a robots is
   // tiltja — ezért kimarad a sitemapből).
-  const staticRoutes = ["", "/search", "/market", "/guide", "/pricing", "/tudastar", "/blog", "/celpontok", "/kalkulatorok"].map((p) => ({
+  // A /search szándékosan NINCS itt: a szerver-render csak egy betöltés-jelzőt
+  // ad (a találatok kliensoldalon jönnek), így „Feltérképezve – jelenleg nincs
+  // indexelve" lenne belőle. A kereshető, szűrt tartalmat a /l/… landingek adják.
+  const staticRoutes = ["", "/market", "/guide", "/pricing", "/tudastar", "/blog", "/celpontok", "/kalkulatorok"].map((p) => ({
     url: `${SITE_URL}${p}`,
     changeFrequency: "daily" as const,
     priority: p === "" ? 1 : 0.7
@@ -32,8 +40,21 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: a.category === "country" ? 0.8 : 0.9
   }));
 
-  // CMS-ből publikált blogcikkek (a tulajdonos által írt tartalom).
-  const posts = await getPublishedPosts();
+  // Kód-alapú, többnyelvű SEO-blogcikkek (lib/blog/posts.ts). Ezek korábban
+  // KIMARADTAK a sitemapből (csak a DB-s cikkek voltak benne), pedig ezek a
+  // legnagyobb keresési potenciálú oldalak.
+  const codeBlogRoutes: MetadataRoute.Sitemap = BLOG_POSTS.map((p) => ({
+    url: `${SITE_URL}/blog/${p.slug}`,
+    lastModified: new Date(p.date),
+    changeFrequency: "monthly" as const,
+    priority: 0.8
+  }));
+  const codeSlugs = new Set(BLOG_POSTS.map((p) => p.slug));
+
+  // CMS-ből publikált blogcikkek (a tulajdonos által írt tartalom). Ha egy DB-s
+  // cikk slugja egyezik egy kód-alapúval, a kód-alapú nyer (a /blog/[slug] is így
+  // dönt) — ne kerüljön kétszer a sitemapbe.
+  const posts = (await getPublishedPosts()).filter((p) => !codeSlugs.has(p.slug));
   const blogRoutes: MetadataRoute.Sitemap = posts.map((p) => ({
     url: `${SITE_URL}/blog/${p.slug}`,
     lastModified: p.updatedAt ? new Date(p.updatedAt) : undefined,
@@ -44,11 +65,21 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   let listingRoutes: MetadataRoute.Sitemap = [];
   let cityRoutes: MetadataRoute.Sitemap = [];
   if (supabaseServer) {
-    const { data } = await supabaseServer
-      .from("listings")
-      .select("id, created_at, country, city, type")
-      .eq("status", "active");
-    const rows = data ?? [];
+    // Lapozva olvasunk: a Supabase/PostgREST alapból max. 1000 sort ad vissza
+    // egy kérésre — enélkül 1000 hirdetés fölött a többi csendben kimaradna.
+    const rows: { id: string; created_at: string | null; country: string; city: string; type: string }[] = [];
+    const PAGE = 1000;
+    for (let from = 0; from < 50000; from += PAGE) {
+      const { data, error } = await supabaseServer
+        .from("listings")
+        .select("id, created_at, country, city, type")
+        .eq("status", "active")
+        .order("id", { ascending: true })
+        .range(from, from + PAGE - 1);
+      if (error || !data) break;
+      rows.push(...data);
+      if (data.length < PAGE) break;
+    }
 
     listingRoutes = rows.map((l) => ({
       url: `${SITE_URL}/listing/${l.id}`,
@@ -85,5 +116,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     }
   }
 
-  return [...staticRoutes, ...countryRoutes, ...cityRoutes, ...articleRoutes, ...blogRoutes, ...listingRoutes];
+  return [
+    ...staticRoutes,
+    ...countryRoutes,
+    ...cityRoutes,
+    ...articleRoutes,
+    ...codeBlogRoutes,
+    ...blogRoutes,
+    ...listingRoutes
+  ];
 }

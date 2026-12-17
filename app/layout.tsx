@@ -11,6 +11,7 @@ import LogoutConfirmHost from "@/components/auth/LogoutConfirmHost";
 import Toaster from "@/components/ui/Toaster";
 import JsonLd from "@/components/JsonLd";
 import { organizationJsonLd, websiteJsonLd } from "@/lib/seo";
+import { SITE_URL } from "@/lib/supabase-server";
 
 const inter = Inter({
   subsets: ["latin", "latin-ext", "cyrillic"],
@@ -26,7 +27,7 @@ const fraunces = Fraunces({
   axes: ["opsz"]
 });
 
-const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, "");
+
 
 const SITE_TITLE = "Proopify — Külföldi ingatlan, Golden Visa és állampolgárság 12 országban";
 const SITE_DESC =
@@ -56,13 +57,16 @@ export const metadata: Metadata = {
   authors: [{ name: "Proopify" }],
   creator: "Proopify",
   publisher: "Proopify",
-  alternates: { canonical: SITE_URL },
+  // FONTOS: itt NINCS `alternates.canonical`. A gyökér-layout metaadatát minden
+  // aloldal örökli — egy itt beállított canonical minden olyan oldalt, amely nem
+  // ad meg sajátot, a FŐOLDALRA kanonizálna (→ „Alternatív oldal megfelelő
+  // kanonikus címkével” / „Ismétlődő oldal” a Search Console-ban). A főoldal
+  // canonicalja az app/page.tsx-ben van.
   openGraph: {
     type: "website",
     siteName: "Proopify",
     title: SITE_TITLE,
     description: SITE_DESC,
-    url: SITE_URL,
     locale: "hu_HU",
     alternateLocale: ["en_GB", "de_DE", "ru_RU", "tr_TR", "el_GR", "es_ES", "it_IT"]
   },
